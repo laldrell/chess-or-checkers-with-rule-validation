@@ -6,6 +6,7 @@ PIECE_VALUES = {
     "Q": 9,
     "K": 0
 }
+
 DIFFICULTY_LEVELS = {
     "easy": 1,
     "medium": 2,
@@ -31,9 +32,14 @@ def evaluate_board(board):
 
     return score
 
+
 def minimax(state, depth, maximizing_player,
-            get_legal_moves, apply_move, get_score):
-    """Search possible moves using the minimax algorithm."""
+            get_legal_moves, apply_move, get_score,
+            alpha=float("-inf"), beta=float("inf")):
+    """Search possible moves using alpha-beta pruning."""
+
+    if not isinstance(depth, int) or depth < 0:
+        raise ValueError("Invalid search depth")
 
     if depth == 0:
         return get_score(state)
@@ -51,10 +57,15 @@ def minimax(state, depth, maximizing_player,
 
             score = minimax(
                 new_state, depth - 1, False,
-                get_legal_moves, apply_move, get_score
+                get_legal_moves, apply_move, get_score,
+                alpha, beta
             )
 
             best_score = max(best_score, score)
+            alpha = max(alpha, best_score)
+
+            if alpha >= beta:
+                break
 
         return best_score
 
@@ -66,10 +77,15 @@ def minimax(state, depth, maximizing_player,
 
             score = minimax(
                 new_state, depth - 1, True,
-                get_legal_moves, apply_move, get_score
+                get_legal_moves, apply_move, get_score,
+                alpha, beta
             )
 
             best_score = min(best_score, score)
+            beta = min(beta, best_score)
+
+            if alpha >= beta:
+                break
 
         return best_score
 
@@ -77,6 +93,9 @@ def minimax(state, depth, maximizing_player,
 def choose_move(state, depth, get_legal_moves,
                 apply_move, get_score):
     """Choose the best move for the black player."""
+
+    if not isinstance(depth, int) or depth < 1:
+        raise ValueError("Invalid search depth")
 
     legal_moves = get_legal_moves(state)
 
@@ -91,7 +110,8 @@ def choose_move(state, depth, get_legal_moves,
 
         score = minimax(
             new_state, depth - 1, True,
-            get_legal_moves, apply_move, get_score
+            get_legal_moves, apply_move, get_score,
+            float("-inf"), best_score
         )
 
         if best_move is None or score < best_score:
@@ -99,12 +119,17 @@ def choose_move(state, depth, get_legal_moves,
             best_move = move
 
     return best_move
+
+
 def get_search_depth(difficulty):
     """Return the search depth for the selected difficulty."""
+
     if difficulty not in DIFFICULTY_LEVELS:
         raise ValueError("Invalid difficulty level")
 
     return DIFFICULTY_LEVELS[difficulty]
+
+
 if __name__ == "__main__":
     board = [[None for _ in range(8)] for _ in range(8)]
 

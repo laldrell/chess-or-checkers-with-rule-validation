@@ -1,6 +1,5 @@
-from ai import choose_move
 import unittest
-from ai import evaluate_board, minimax
+from ai import evaluate_board, minimax, choose_move
 
 
 class TestAI(unittest.TestCase):
@@ -53,7 +52,6 @@ class TestAI(unittest.TestCase):
 
         self.assertEqual(result, -2)
 
-
     def test_choose_best_move(self):
         def get_moves(state):
             return ["A", "B", "C"]
@@ -92,6 +90,81 @@ class TestAI(unittest.TestCase):
 
         self.assertEqual(result, "A")
 
+    def test_alpha_beta_pruning(self):
+        tree = {
+            "root": ["A", "B"],
+            "A": ["A1", "A2"],
+            "B": ["B1", "B2"]
+        }
+
+        scores = {
+            "A1": 3,
+            "A2": 5,
+            "B1": 2,
+            "B2": 9
+        }
+
+        evaluated_states = []
+
+        def get_score(state):
+            evaluated_states.append(state)
+            return scores[state]
+
+        result = minimax(
+            "root", 2, True,
+            lambda state: tree.get(state, []),
+            lambda state, move: move,
+            get_score
+        )
+
+        self.assertEqual(result, 3)
+        self.assertEqual(len(evaluated_states), 3)
+        self.assertNotIn("B2", evaluated_states)
+
+    def test_minimax_negative_depth(self):
+        with self.assertRaises(ValueError):
+            minimax(
+                "root", -1, True,
+                lambda state: [],
+                lambda state, move: move,
+                lambda state: 0
+            )
+
+    def test_minimax_invalid_depth_type(self):
+        with self.assertRaises(ValueError):
+            minimax(
+                "root", 1.5, True,
+                lambda state: [],
+                lambda state, move: move,
+                lambda state: 0
+            )
+
+    def test_choose_move_zero_depth(self):
+        with self.assertRaises(ValueError):
+            choose_move(
+                "root", 0,
+                lambda state: [],
+                lambda state, move: move,
+                lambda state: 0
+            )
+
+    def test_choose_move_negative_depth(self):
+        with self.assertRaises(ValueError):
+            choose_move(
+                "root", -1,
+                lambda state: [],
+                lambda state, move: move,
+                lambda state: 0
+            )
+
+    def test_choose_move_invalid_depth_type(self):
+        with self.assertRaises(ValueError):
+            choose_move(
+                "root", "hard",
+                lambda state: [],
+                lambda state, move: move,
+                lambda state: 0
+            )
 
 
 if __name__ == "__main__":
