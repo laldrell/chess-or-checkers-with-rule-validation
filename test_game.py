@@ -118,6 +118,52 @@ class TestGame(unittest.TestCase):
         self.assertIsNone(game.winner)
 
 
+    def test_default_difficulty(self):
+        game = Game()
+
+        self.assertEqual(game.difficulty, "medium")
+        self.assertEqual(game.ai_depth, 2)
+
+    def test_easy_difficulty(self):
+        game = Game(mode="pvc", difficulty="easy")
+
+        self.assertEqual(game.ai_depth, 1)
+
+    def test_hard_difficulty(self):
+        game = Game(mode="pvc", difficulty="hard")
+
+        self.assertEqual(game.ai_depth, 3)
+
+    def test_invalid_difficulty(self):
+        with self.assertRaises(ValueError):
+            Game(mode="pvc", difficulty="invalid")
+
+    def test_ai_move_selection(self):
+        game = Game(mode="pvc", difficulty="easy")
+        game.switch_turn()
+
+        result = game.get_ai_move(
+            "root",
+            lambda state: ["A", "B"],
+            lambda state, move: move,
+            lambda state: {"A": 5, "B": -3}[state]
+        )
+
+        self.assertEqual(result, "B")
+
+    def test_no_ai_move_on_human_turn(self):
+        game = Game(mode="pvc")
+
+        result = game.get_ai_move(
+            "root",
+            lambda state: ["A"],
+            lambda state, move: move,
+            lambda state: 0
+        )
+
+        self.assertIsNone(result)
+
+
 
 if __name__ == "__main__":
     unittest.main()

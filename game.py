@@ -1,5 +1,6 @@
+from ai import get_search_depth, choose_move
 class Game:
-    def __init__(self, mode="pvp"):
+    def __init__(self, mode="pvp", difficulty="medium"):
         if mode not in ("pvp", "pvc"):
             raise ValueError("Invalid game mode")
 
@@ -9,6 +10,8 @@ class Game:
         self.winner = None
         self.move_history = []
         self.status = "ongoing"
+        self.ai_depth = get_search_depth(difficulty)
+        self.difficulty = difficulty
 
     def switch_turn(self):
         if self.game_over:
@@ -70,6 +73,22 @@ class Game:
         self.status = "draw"
         self.game_over = True
         self.winner = None
+
+    def get_ai_move(self, state, get_legal_moves,
+                    apply_move, get_score):
+        """Choose an AI move using the selected difficulty."""
+
+        if not self.is_ai_turn():
+            return None
+
+        return choose_move(
+            state,
+            self.ai_depth,
+            get_legal_moves,
+            apply_move,
+            get_score
+        )
+
 
 
 if __name__ == "__main__":

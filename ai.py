@@ -6,6 +6,11 @@ PIECE_VALUES = {
     "Q": 9,
     "K": 0
 }
+DIFFICULTY_LEVELS = {
+    "easy": 1,
+    "medium": 2,
+    "hard": 3
+}
 
 
 def evaluate_board(board):
@@ -94,7 +99,12 @@ def choose_move(state, depth, get_legal_moves,
             best_move = move
 
     return best_move
+def get_search_depth(difficulty):
+    """Return the search depth for the selected difficulty."""
+    if difficulty not in DIFFICULTY_LEVELS:
+        raise ValueError("Invalid difficulty level")
 
+    return DIFFICULTY_LEVELS[difficulty]
 if __name__ == "__main__":
     board = [[None for _ in range(8)] for _ in range(8)]
 
