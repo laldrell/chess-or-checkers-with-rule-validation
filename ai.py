@@ -69,6 +69,32 @@ def minimax(state, depth, maximizing_player,
         return best_score
 
 
+def choose_move(state, depth, get_legal_moves,
+                apply_move, get_score):
+    """Choose the best move for the black player."""
+
+    legal_moves = get_legal_moves(state)
+
+    if not legal_moves:
+        return None
+
+    best_move = None
+    best_score = float("inf")
+
+    for move in legal_moves:
+        new_state = apply_move(state, move)
+
+        score = minimax(
+            new_state, depth - 1, True,
+            get_legal_moves, apply_move, get_score
+        )
+
+        if best_move is None or score < best_score:
+            best_score = score
+            best_move = move
+
+    return best_move
+
 if __name__ == "__main__":
     board = [[None for _ in range(8)] for _ in range(8)]
 

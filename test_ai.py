@@ -1,3 +1,4 @@
+from ai import choose_move
 import unittest
 from ai import evaluate_board, minimax
 
@@ -51,6 +52,46 @@ class TestAI(unittest.TestCase):
         )
 
         self.assertEqual(result, -2)
+
+
+    def test_choose_best_move(self):
+        def get_moves(state):
+            return ["A", "B", "C"]
+
+        def apply_move(state, move):
+            return move
+
+        def get_score(state):
+            scores = {"A": 3, "B": -5, "C": 1}
+            return scores[state]
+
+        result = choose_move(
+            "root", 1, get_moves,
+            apply_move, get_score
+        )
+
+        self.assertEqual(result, "B")
+
+    def test_no_legal_moves(self):
+        result = choose_move(
+            "root", 1,
+            lambda state: [],
+            lambda state, move: move,
+            lambda state: 0
+        )
+
+        self.assertIsNone(result)
+
+    def test_single_legal_move(self):
+        result = choose_move(
+            "root", 1,
+            lambda state: ["A"],
+            lambda state, move: move,
+            lambda state: 5
+        )
+
+        self.assertEqual(result, "A")
+
 
 
 if __name__ == "__main__":
