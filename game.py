@@ -1,4 +1,3 @@
-
 class Game:
     def __init__(self, mode="pvp"):
         if mode not in ("pvp", "pvc"):
@@ -9,8 +8,12 @@ class Game:
         self.game_over = False
         self.winner = None
         self.move_history = []
+        self.status = "ongoing"
 
     def switch_turn(self):
+        if self.game_over:
+            return
+
         if self.current_turn == "white":
             self.current_turn = "black"
         else:
@@ -35,19 +38,50 @@ class Game:
     def get_move_history(self):
         return [move.copy() for move in self.move_history]
 
+    def update_game_status(self, in_check, has_legal_moves):
+        if self.game_over:
+            return
+
+        if not has_legal_moves:
+            self.game_over = True
+
+            if in_check:
+                self.status = "checkmate"
+
+                if self.current_turn == "white":
+                    self.winner = "black"
+                else:
+                    self.winner = "white"
+
+            else:
+                self.status = "stalemate"
+                self.winner = None
+
+        elif in_check:
+            self.status = "check"
+
+        else:
+            self.status = "ongoing"
+
+    def declare_draw(self):
+        if self.game_over:
+            return
+
+        self.status = "draw"
+        self.game_over = True
+        self.winner = None
+
 
 if __name__ == "__main__":
     game = Game(mode="pvp")
 
-    game.record_move("e2", "e4")
-    game.switch_turn()
+    print("Initial status:", game.status)
 
-    game.record_move("e7", "e5")
-    game.switch_turn()
+    game.update_game_status(True, True)
+    print("Status:", game.status)
+    print("Game over:", game.game_over)
 
-    print("Move history:")
-
-    for move in game.get_move_history():
-        print(move)
-
-    print("Current turn:", game.current_turn)
+    game.update_game_status(True, False)
+    print("Status:", game.status)
+    print("Game over:", game.game_over)
+    print("Winner:", game.winner)
