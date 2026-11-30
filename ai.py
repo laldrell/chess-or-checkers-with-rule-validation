@@ -26,6 +26,48 @@ def evaluate_board(board):
 
     return score
 
+def minimax(state, depth, maximizing_player,
+            get_legal_moves, apply_move, get_score):
+    """Search possible moves using the minimax algorithm."""
+
+    if depth == 0:
+        return get_score(state)
+
+    legal_moves = get_legal_moves(state)
+
+    if not legal_moves:
+        return get_score(state)
+
+    if maximizing_player:
+        best_score = float("-inf")
+
+        for move in legal_moves:
+            new_state = apply_move(state, move)
+
+            score = minimax(
+                new_state, depth - 1, False,
+                get_legal_moves, apply_move, get_score
+            )
+
+            best_score = max(best_score, score)
+
+        return best_score
+
+    else:
+        best_score = float("inf")
+
+        for move in legal_moves:
+            new_state = apply_move(state, move)
+
+            score = minimax(
+                new_state, depth - 1, True,
+                get_legal_moves, apply_move, get_score
+            )
+
+            best_score = min(best_score, score)
+
+        return best_score
+
 
 if __name__ == "__main__":
     board = [[None for _ in range(8)] for _ in range(8)]
