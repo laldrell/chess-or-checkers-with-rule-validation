@@ -1,4 +1,3 @@
-
 import unittest
 from game import Game
 
@@ -117,7 +116,6 @@ class TestGame(unittest.TestCase):
         self.assertEqual(game.status, "draw")
         self.assertIsNone(game.winner)
 
-
     def test_default_difficulty(self):
         game = Game()
 
@@ -163,6 +161,88 @@ class TestGame(unittest.TestCase):
 
         self.assertIsNone(result)
 
+    def test_valid_positions(self):
+        game = Game()
+
+        for position in ["a1", "e4", "h8"]:
+            with self.subTest(position=position):
+                self.assertTrue(
+                    game.is_valid_position(position)
+                )
+
+    def test_invalid_positions(self):
+        game = Game()
+
+        positions = [
+            "a0", "h9", "z5", "e10",
+            "", None, 42, "E4"
+        ]
+
+        for position in positions:
+            with self.subTest(position=position):
+                self.assertFalse(
+                    game.is_valid_position(position)
+                )
+
+    def test_invalid_start_position(self):
+        game = Game()
+
+        with self.assertRaises(ValueError):
+            game.record_move("z2", "e4")
+
+        self.assertEqual(game.move_history, [])
+
+    def test_invalid_end_position(self):
+        game = Game()
+
+        with self.assertRaises(ValueError):
+            game.record_move("e2", "e9")
+
+        self.assertEqual(game.move_history, [])
+
+    def test_same_start_and_end(self):
+        game = Game()
+
+        with self.assertRaises(ValueError):
+            game.record_move("e2", "e2")
+
+        self.assertEqual(game.move_history, [])
+
+    def test_no_move_after_game_over(self):
+        game = Game()
+        game.declare_draw()
+
+        with self.assertRaises(ValueError):
+            game.record_move("e2", "e4")
+
+        self.assertEqual(game.move_history, [])
+
+    def test_reset_game(self):
+        game = Game(mode="pvc", difficulty="hard")
+
+        game.record_move("e2", "e4")
+        game.switch_turn()
+        game.update_game_status(True, False)
+
+        game.reset_game()
+
+        self.assertEqual(game.current_turn, "white")
+        self.assertFalse(game.game_over)
+        self.assertIsNone(game.winner)
+        self.assertEqual(game.move_history, [])
+        self.assertEqual(game.status, "ongoing")
+
+        game.record_move("d2", "d4")
+        self.assertEqual(len(game.move_history), 1)
+
+    def test_reset_preserves_settings(self):
+        game = Game(mode="pvc", difficulty="hard")
+        game.declare_draw()
+        game.reset_game()
+
+        self.assertEqual(game.mode, "pvc")
+        self.assertEqual(game.difficulty, "hard")
+        self.assertEqual(game.ai_depth, 3)
 
 
 if __name__ == "__main__":
