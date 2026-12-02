@@ -549,5 +549,119 @@ class TestCastling(unittest.TestCase):
         self.assertNotIn("e8-g8", king_moves(state, "e8"))
 
 
+def play(moves, state=None):
+    """Play a list of moves like ["e2-e4", "e7-e5"] and return the state."""
+    if state is None:
+        state = create_initial_state()
+
+    for text in moves:
+        state = apply_move(state, move(text))
+
+    return state
+
+
+class TestEnPassant(unittest.TestCase):
+
+    def test_double_step_sets_the_target(self):
+        state = play(["e2-e4"])
+        self.assertEqual(state["en_passant_target"], from_algebraic("e3"))
+
+        state = play(["e7-e5"], state)
+        self.assertEqual(state["en_passant_target"], from_algebraic("e6"))
+
+    def test_other_moves_clear_the_target(self):
+        self.assertIsNone(play(["e2-e3"])["en_passant_target"])
+        self.assertIsNone(play(["e2-e4", "g8-f6"])["en_passant_target"])
+
+    def test_white_can_capture_en_passant(self):
+        state = play(["e2-e4", "a7-a6", "e4-e5", "d7-d5"])
+        moves = move_names(get_legal_moves_from(state, from_algebraic("e5")))
+
+        self.assertEqual(moves, {"e5-e6", "e5-d6"})
+
+    def test_black_can_capture_en_passant(self):
+        state = play(["a2-a3", "e7-e5", "a3-a4", "e5-e4", "d2-d4"])
+        moves = move_names(get_legal_moves_from(state, from_algebraic("e4")))
+
+        self.assertEqual(moves, {"e4-e3", "e4-d3"})
+
+    def test_white_en_passant_removes_the_captured_pawn(self):
+        state = play(["e2-e4", "a7-a6", "e4-e5", "d7-d5", "e5-d6"])
+        board = state["board"]
+        pieces = [p for row in board for p in row if p is not None]
+
+        self.assertEqual(board[2][3], "wP")
+        self.assertIsNone(board[3][3])
+        self.assertIsNone(board[3][4])
+        self.assertEqual(len(pieces), 31)
+
+    def test_black_en_passant_removes_the_captured_pawn(self):
+        state = play(["a2-a3", "e7-e5", "a3-a4", "e5-e4", "d2-d4", "e4-d3"])
+        board = state["board"]
+
+        self.assertEqual(board[5][3], "bP")
+        self.assertIsNone(board[4][3])
+        self.assertIsNone(board[4][4])
+
+    def test_en_passant_only_on_the_next_move(self):
+        state = play(["e2-e4", "a7-a6", "e4-e5", "d7-d5", "g1-f3", "a6-a5"])
+        moves = move_names(get_legal_moves_from(state, from_algebraic("e5")))
+
+        self.assertEqual(moves, {"e5-e6"})
+
+    def test_no_en_passant_without_a_target(self):
+        state = state_from({"e1": "wK", "e5": "wP", "d5": "bP", "e8": "bK"})
+        moves = move_names(get_legal_moves_from(state, from_algebraic("e5")))
+
+        self.assertEqual(moves, {"e5-e6"})
+
+    def test_no_en_passant_for_a_pawn_that_is_not_next_to_it(self):
+        state = state_from({"e1": "wK", "b5": "wP", "d5": "bP", "e8": "bK"},
+                           en_passant_target=from_algebraic("d6"))
+        moves = move_names(get_legal_moves_from(state, from_algebraic("b5")))
+
+        self.assertEqual(moves, {"b5-b6"})
+
+    def test_en_passant_that_exposes_the_king_is_illegal(self):
+        state = state_from(
+            {"a5": "wK", "b5": "wP", "c5": "bP", "h5": "bR", "h8": "bK"},
+            en_passant_target=from_algebraic("c6")
+        )
+        moves = move_names(get_legal_moves_from(state, from_algebraic("b5")))
+
+        self.assertEqual(moves, {"b5-b6"})
+
+    def test_en_passant_can_remove_a_checking_pawn(self):
+        state = state_from({"e4": "wK", "e5": "wP", "d5": "bP", "a8": "bK"},
+                           en_passant_target=from_algebraic("d6"))
+
+        self.assertTrue(is_in_check(state, WHITE))
+        self.assertIn("e5-d6", move_names(get_legal_moves(state)))
+
+        new_state = apply_move(state, move("e5-d6"))
+        self.assertFalse(is_in_check(new_state, WHITE))
+
+    def test_target_as_list_after_loading_from_json(self):
+        state = play(["e2-e4", "a7-a6", "e4-e5", "d7-d5"])
+        state["en_passant_target"] = [2, 3]
+
+        self.assertTrue(is_valid_move(state, move("e5-d6")))
+        self.assertIsNone(apply_move(state, move("e5-d6"))["board"][3][3])
+
+    def test_en_passant_resets_the_halfmove_clock(self):
+        state = play(["g1-f3", "g8-f6", "e2-e4", "b8-c6", "e4-e5", "d7-d5"])
+        state["halfmove_clock"] = 7
+
+        self.assertEqual(apply_move(state, move("e5-d6"))["halfmove_clock"], 0)
+
+    def test_en_passant_does_not_change_the_original_state(self):
+        state = play(["e2-e4", "a7-a6", "e4-e5", "d7-d5"])
+        before = copy_state(state)
+
+        apply_move(state, move("e5-d6"))
+
+        self.assertEqual(state, before)
+
+
 if __name__ == "__main__":
     unittest.main()

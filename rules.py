@@ -229,6 +229,19 @@ def apply_move(state, move):
         raise ValueError("There is no piece on the starting square")
 
     captured = board[end_row][end_col]
+    en_passant_target = state["en_passant_target"]
+
+    # En passant: a pawn moves diagonally to the empty en passant
+    # target square and captures the pawn standing next to it.
+    if (
+        piece[1] == PAWN
+        and start_col != end_col
+        and captured is None
+        and en_passant_target is not None
+        and (end_row, end_col) == tuple(en_passant_target)
+    ):
+        captured = board[start_row][end_col]
+        board[start_row][end_col] = None
 
     board[end_row][end_col] = piece
     board[start_row][start_col] = None
@@ -252,8 +265,12 @@ def apply_move(state, move):
     else:
         new_state["halfmove_clock"] = state["halfmove_clock"] + 1
 
-    # An en passant target is only valid for one move.
-    new_state["en_passant_target"] = None
+    # After a two-square pawn move, the square the pawn passed over
+    # becomes the en passant target. It is only valid for one move.
+    if piece[1] == PAWN and abs(end_row - start_row) == 2:
+        new_state["en_passant_target"] = ((start_row + end_row) // 2, start_col)
+    else:
+        new_state["en_passant_target"] = None
 
     # The full move number increases after each black move.
     if state["current_turn"] == BLACK:
@@ -315,6 +332,41 @@ def get_castling_moves(state, position):
     return moves
 
 
+def get_en_passant_moves(state, position):
+    """Return the en passant capture of the pawn on position, if any.
+
+    Right after an enemy pawn moves two squares, a pawn standing next
+    to it may capture it by moving diagonally to the square the enemy
+    pawn passed over (the en passant target). This is only possible
+    on the very next move.
+    """
+    target = state["en_passant_target"]
+
+    if target is None:
+        return []
+
+    target_row, target_col = target
+    row, col = position
+    board = state["board"]
+    pawn = board[row][col]
+    color = get_piece_color(pawn)
+
+    # The target must be one square diagonally forward.
+    if target_row != row + PAWN_DIRECTION[color] or abs(target_col - col) != 1:
+        return []
+
+    # The pawn that moved two squares stands next to our pawn.
+    enemy_pawn = COLOR_PREFIX[get_opponent(color)] + PAWN
+
+    if board[row][target_col] != enemy_pawn:
+        return []
+
+    if board[target_row][target_col] is not None:
+        return []
+
+    return [(position, (target_row, target_col))]
+
+
 def get_candidate_moves(state, position):
     """Return the moves of the piece on position before the check test.
 
@@ -327,6 +379,9 @@ def get_candidate_moves(state, position):
 
     if piece is not None and piece[1] == KING:
         moves.extend(get_castling_moves(state, position))
+
+    if piece is not None and piece[1] == PAWN:
+        moves.extend(get_en_passant_moves(state, position))
 
     return moves
 
