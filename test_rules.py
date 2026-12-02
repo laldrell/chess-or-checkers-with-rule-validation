@@ -7,7 +7,7 @@ from board import (
 from rules import (
     is_square_attacked, is_in_check, apply_move,
     get_legal_moves_from, get_legal_moves,
-    normalize_move, is_valid_move
+    normalize_move, is_promotion_move, is_valid_move
 )
 
 
@@ -661,6 +661,171 @@ class TestEnPassant(unittest.TestCase):
         apply_move(state, move("e5-d6"))
 
         self.assertEqual(state, before)
+
+
+class TestPromotion(unittest.TestCase):
+
+    def test_white_promotion_has_four_choices(self):
+        state = state_from({"a7": "wP", "e1": "wK", "h7": "bK"})
+        moves = get_legal_moves_from(state, from_algebraic("a7"))
+
+        self.assertEqual(moves, [((1, 0), (0, 0), "Q"), ((1, 0), (0, 0), "R"),
+                                 ((1, 0), (0, 0), "B"), ((1, 0), (0, 0), "N")])
+
+    def test_black_promotion_has_four_choices(self):
+        state = state_from({"d2": "bP", "a1": "wK", "h8": "bK"},
+                           current_turn=BLACK)
+        moves = get_legal_moves_from(state, from_algebraic("d2"))
+
+        self.assertEqual(len(moves), 4)
+        self.assertEqual({m[2] for m in moves}, {"Q", "R", "B", "N"})
+        self.assertTrue(all(m[1] == from_algebraic("d1") for m in moves))
+
+    def test_promotion_by_capture(self):
+        state = state_from({"b7": "wP", "a8": "bR", "c8": "bR",
+                            "e1": "wK", "h7": "bK"})
+        moves = get_legal_moves_from(state, from_algebraic("b7"))
+
+        self.assertEqual(len(moves), 12)
+        self.assertEqual(move_names(moves), {"b7-a8", "b7-b8", "b7-c8"})
+
+    def test_blocked_pawn_cannot_promote(self):
+        state = state_from({"a7": "wP", "a8": "bR", "e1": "wK", "h7": "bK"})
+
+        self.assertEqual(get_legal_moves_from(state, from_algebraic("a7")), [])
+
+    def test_each_promotion_piece(self):
+        state = state_from({"a7": "wP", "e1": "wK", "h7": "bK"})
+
+        for piece_type in ["Q", "R", "B", "N"]:
+            new_state = apply_move(state, ((1, 0), (0, 0), piece_type))
+            self.assertEqual(new_state["board"][0][0], "w" + piece_type)
+            self.assertIsNone(new_state["board"][1][0])
+
+    def test_black_promotion_to_knight(self):
+        state = state_from({"d2": "bP", "a1": "wK", "h8": "bK"},
+                           current_turn=BLACK)
+        new_state = apply_move(state, ((6, 3), (7, 3), "N"))
+
+        self.assertEqual(new_state["board"][7][3], "bN")
+
+    def test_promotion_without_piece_becomes_queen(self):
+        state = state_from({"a7": "wP", "e1": "wK", "h7": "bK"})
+        new_state = apply_move(state, move("a7-a8"))
+
+        self.assertEqual(new_state["board"][0][0], "wQ")
+
+    def test_invalid_promotion_piece(self):
+        state = state_from({"a7": "wP", "e1": "wK", "h7": "bK"})
+
+        for piece_type in ["K", "P", "X"]:
+            with self.assertRaises(ValueError):
+                apply_move(state, ((1, 0), (0, 0), piece_type))
+
+    def test_promotion_with_is_valid_move(self):
+        state = state_from({"a7": "wP", "e2": "wP", "e1": "wK", "h7": "bK"})
+
+        self.assertTrue(is_valid_move(state, move("a7-a8")))
+        self.assertTrue(is_valid_move(state, ((1, 0), (0, 0), "N")))
+        self.assertTrue(is_valid_move(state, [[1, 0], [0, 0], "R"]))
+        self.assertFalse(is_valid_move(state, ((1, 0), (0, 0), "K")))
+        self.assertFalse(is_valid_move(state, ((6, 4), (4, 4), "Q")))
+
+    def test_is_promotion_move(self):
+        state = state_from({"a7": "wP", "e2": "wP", "h1": "wR",
+                            "e1": "wK", "h7": "bK"})
+
+        self.assertTrue(is_promotion_move(state, move("a7-a8")))
+        self.assertFalse(is_promotion_move(state, move("e2-e4")))
+        self.assertFalse(is_promotion_move(state, move("h1-h8")))
+        self.assertFalse(is_promotion_move(state, move("c7-c8")))
+        self.assertFalse(is_promotion_move(state, "a7a8"))
+
+    def test_promoted_queen_gives_check(self):
+        state = state_from({"a7": "wP", "e1": "wK", "h8": "bK"})
+
+        queen_state = apply_move(state, ((1, 0), (0, 0), "Q"))
+        knight_state = apply_move(state, ((1, 0), (0, 0), "N"))
+
+        self.assertTrue(is_in_check(queen_state, BLACK))
+        self.assertFalse(is_in_check(knight_state, BLACK))
+
+    def test_promoted_piece_moves_like_its_new_type(self):
+        state = state_from({"a7": "wP", "e1": "wK", "h7": "bK"})
+        state = apply_move(state, ((1, 0), (0, 0), "R"))
+        state = apply_move(state, move("h7-g7"))
+        moves = move_names(get_legal_moves_from(state, from_algebraic("a8")))
+
+        self.assertIn("a8-h8", moves)
+        self.assertIn("a8-a1", moves)
+        self.assertNotIn("a8-b7", moves)
+
+    def test_promotion_resets_halfmove_clock(self):
+        state = state_from({"a7": "wP", "e1": "wK", "h7": "bK"},
+                           halfmove_clock=12)
+
+        self.assertEqual(apply_move(state, move("a7-a8"))["halfmove_clock"], 0)
+
+    def test_promotion_does_not_change_the_original_state(self):
+        state = state_from({"a7": "wP", "e1": "wK", "h7": "bK"})
+        before = copy_state(state)
+
+        apply_move(state, ((1, 0), (0, 0), "N"))
+
+        self.assertEqual(state, before)
+
+
+def count_positions(state, depth):
+    """Count every possible move sequence of the given length ("perft")."""
+    if depth == 0:
+        return 1
+
+    return sum(count_positions(apply_move(state, m), depth - 1)
+               for m in get_legal_moves(state))
+
+
+class TestKnownPositions(unittest.TestCase):
+    """Positions with well-known move counts, used by chess programmers
+    to check that every rule (castling, en passant, promotion, check)
+    works together."""
+
+    def test_kiwipete(self):
+        state = state_from(
+            {"a8": "bR", "e8": "bK", "h8": "bR",
+             "a7": "bP", "c7": "bP", "d7": "bP", "e7": "bQ", "f7": "bP",
+             "g7": "bB",
+             "a6": "bB", "b6": "bN", "e6": "bP", "f6": "bN", "g6": "bP",
+             "d5": "wP", "e5": "wN",
+             "b4": "bP", "e4": "wP",
+             "c3": "wN", "f3": "wQ", "h3": "bP",
+             "a2": "wP", "b2": "wP", "c2": "wP", "d2": "wB", "e2": "wB",
+             "f2": "wP", "g2": "wP", "h2": "wP",
+             "a1": "wR", "e1": "wK", "h1": "wR"},
+            castling_rights=all_castling_rights()
+        )
+
+        self.assertEqual(count_positions(state, 1), 48)
+        self.assertEqual(count_positions(state, 2), 2039)
+
+    def test_position_with_promotions(self):
+        rights = all_castling_rights()
+        rights[WHITE] = {"kingside": False, "queenside": False}
+
+        state = state_from(
+            {"a8": "bR", "e8": "bK", "h8": "bR",
+             "a7": "wP", "b7": "bP", "c7": "bP", "d7": "bP", "f7": "bP",
+             "g7": "bP", "h7": "bP",
+             "b6": "bB", "f6": "bN", "g6": "bB", "h6": "wN",
+             "a5": "bN", "b5": "wP",
+             "a4": "wB", "b4": "wB", "c4": "wP", "e4": "wP",
+             "a3": "bQ", "f3": "wN",
+             "a2": "wP", "b2": "bP", "d2": "wP", "g2": "wP", "h2": "wP",
+             "a1": "wR", "d1": "wQ", "f1": "wR", "g1": "wK"},
+            castling_rights=rights
+        )
+
+        self.assertEqual(count_positions(state, 1), 6)
+        self.assertEqual(count_positions(state, 2), 264)
 
 
 if __name__ == "__main__":

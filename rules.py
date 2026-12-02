@@ -23,8 +23,8 @@ from board import (
 from pieces import (
     PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING,
     ROOK_DIRECTIONS, BISHOP_DIRECTIONS, KING_OFFSETS, KNIGHT_OFFSETS,
-    PAWN_DIRECTION,
-    get_opponent, get_piece_color, get_piece_moves, is_inside
+    PAWN_DIRECTION, PROMOTION_ROW, PROMOTION_PIECES,
+    get_opponent, get_piece_color, get_piece_moves, is_inside, make_piece
 )
 
 # ----------------------------------------------------------------------
@@ -246,6 +246,17 @@ def apply_move(state, move):
     board[end_row][end_col] = piece
     board[start_row][start_col] = None
 
+    # Pawn promotion: a pawn that reaches the last row becomes a new
+    # piece. The third element of the move says which one; without it
+    # the pawn becomes a queen.
+    if piece[1] == PAWN and end_row == PROMOTION_ROW[get_piece_color(piece)]:
+        promotion = move[2] if len(move) == 3 else QUEEN
+
+        if promotion not in PROMOTION_PIECES:
+            raise ValueError("Invalid promotion piece: " + str(promotion))
+
+        board[end_row][end_col] = make_piece(get_piece_color(piece), promotion)
+
     # Castling: the king moves two squares and the rook jumps over it.
     if piece[1] == KING and abs(end_col - start_col) == 2:
         if end_col > start_col:
@@ -367,6 +378,26 @@ def get_en_passant_moves(state, position):
     return [(position, (target_row, target_col))]
 
 
+def add_promotion_choices(pawn_moves, color):
+    """Replace every pawn move to the last row with four promotion moves.
+
+    Example for white: ((1, 0), (0, 0)) becomes
+        ((1, 0), (0, 0), "Q"), ((1, 0), (0, 0), "R"),
+        ((1, 0), (0, 0), "B"), ((1, 0), (0, 0), "N")
+    Other moves are kept as they are.
+    """
+    result = []
+
+    for start, end in pawn_moves:
+        if end[0] == PROMOTION_ROW[color]:
+            for piece_type in PROMOTION_PIECES:
+                result.append((start, end, piece_type))
+        else:
+            result.append((start, end))
+
+    return result
+
+
 def get_candidate_moves(state, position):
     """Return the moves of the piece on position before the check test.
 
@@ -382,6 +413,7 @@ def get_candidate_moves(state, position):
 
     if piece is not None and piece[1] == PAWN:
         moves.extend(get_en_passant_moves(state, position))
+        moves = add_promotion_choices(moves, get_piece_color(piece))
 
     return moves
 
@@ -461,12 +493,40 @@ def normalize_move(move):
     return normalized
 
 
-def is_valid_move(state, move):
-    """Return True if move is legal for the player whose turn it is."""
+def is_promotion_move(state, move):
+    """Return True if the move takes a pawn to its last row.
+
+    The GUI can use this to ask the player which piece they want
+    before calling apply_move.
+    """
     move = normalize_move(move)
 
     if move is None:
         return False
+
+    start_row, start_col = move[0]
+    end_row = move[1][0]
+    piece = state["board"][start_row][start_col]
+
+    if piece is None or piece[1] != PAWN:
+        return False
+
+    return end_row == PROMOTION_ROW[get_piece_color(piece)]
+
+
+def is_valid_move(state, move):
+    """Return True if move is legal for the player whose turn it is.
+
+    A promotion move without a piece type is checked as a promotion
+    to a queen, the same default that apply_move uses.
+    """
+    move = normalize_move(move)
+
+    if move is None:
+        return False
+
+    if len(move) == 2 and is_promotion_move(state, move):
+        move = move + (QUEEN,)
 
     return move in get_legal_moves_from(state, move[0])
 
@@ -493,5 +553,12 @@ if __name__ == "__main__":
     ))
     print("White in check:", is_in_check(check_state, "white"))
     print("Moves that escape the check:",
-          sorted(to_algebraic(start) + "-" + to_algebraic(end)
-                 for start, end in get_legal_moves(check_state)))
+          sorted(to_algebraic(m[0]) + "-" + to_algebraic(m[1])
+                 for m in get_legal_moves(check_state)))
+
+    # A white pawn on a7 can become a queen, rook, bishop or knight.
+    promotion_state = create_state(create_board_from_dict(
+        {"a7": "wP", "e1": "wK", "h7": "bK"}
+    ))
+    print("Promotion moves:",
+          get_legal_moves_from(promotion_state, from_algebraic("a7")))
