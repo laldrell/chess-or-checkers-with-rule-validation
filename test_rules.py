@@ -379,5 +379,175 @@ class TestMoveValidation(unittest.TestCase):
             self.assertTrue(is_valid_move(state, legal_move))
 
 
+def all_castling_rights():
+    """Return castling rights where both players may castle on both sides."""
+    return {
+        WHITE: {"kingside": True, "queenside": True},
+        BLACK: {"kingside": True, "queenside": True}
+    }
+
+
+def castling_state(extra=None, current_turn=WHITE, castling_rights=None):
+    """Kings and rooks on their starting squares, plus extra pieces."""
+    placements = {"e1": "wK", "a1": "wR", "h1": "wR",
+                  "e8": "bK", "a8": "bR", "h8": "bR"}
+
+    if extra:
+        placements.update(extra)
+
+    if castling_rights is None:
+        castling_rights = all_castling_rights()
+
+    return state_from(placements, current_turn=current_turn,
+                      castling_rights=castling_rights)
+
+
+def king_moves(state, square):
+    """Return the legal moves of the king on square as a set of names."""
+    return move_names(get_legal_moves_from(state, from_algebraic(square)))
+
+
+class TestCastling(unittest.TestCase):
+
+    def test_white_can_castle_on_both_sides(self):
+        moves = king_moves(castling_state(), "e1")
+
+        self.assertIn("e1-g1", moves)
+        self.assertIn("e1-c1", moves)
+
+    def test_black_can_castle_on_both_sides(self):
+        moves = king_moves(castling_state(current_turn=BLACK), "e8")
+
+        self.assertIn("e8-g8", moves)
+        self.assertIn("e8-c8", moves)
+
+    def test_no_castling_without_rights(self):
+        rights = all_castling_rights()
+        rights[WHITE]["kingside"] = False
+        moves = king_moves(castling_state(castling_rights=rights), "e1")
+
+        self.assertNotIn("e1-g1", moves)
+        self.assertIn("e1-c1", moves)
+
+    def test_no_castling_when_path_is_blocked(self):
+        moves = king_moves(castling_state({"g1": "wN", "b1": "wN"}), "e1")
+
+        self.assertNotIn("e1-g1", moves)
+        self.assertNotIn("e1-c1", moves)
+
+    def test_no_castling_when_rook_is_missing(self):
+        state = state_from({"e1": "wK", "e8": "bK"},
+                           castling_rights=all_castling_rights())
+
+        self.assertEqual(king_moves(state, "e1"),
+                         {"e1-d1", "e1-d2", "e1-e2", "e1-f1", "e1-f2"})
+
+    def test_no_castling_out_of_check(self):
+        moves = king_moves(castling_state({"e4": "bR"}), "e1")
+
+        self.assertNotIn("e1-g1", moves)
+        self.assertNotIn("e1-c1", moves)
+
+    def test_no_castling_through_attacked_square(self):
+        moves = king_moves(castling_state({"f6": "bR"}), "e1")
+
+        self.assertNotIn("e1-g1", moves)
+        self.assertIn("e1-c1", moves)
+
+    def test_no_castling_into_attacked_square(self):
+        moves = king_moves(castling_state({"c5": "bB"}), "e1")
+
+        self.assertNotIn("e1-g1", moves)
+        self.assertIn("e1-c1", moves)
+
+    def test_queenside_allowed_when_b_square_is_attacked(self):
+        moves = king_moves(castling_state({"b6": "bR"}), "e1")
+
+        self.assertIn("e1-c1", moves)
+
+    def test_kingside_castling_moves_the_rook(self):
+        new_state = apply_move(castling_state(), move("e1-g1"))
+        board = new_state["board"]
+
+        self.assertEqual(board[7][6], "wK")
+        self.assertEqual(board[7][5], "wR")
+        self.assertIsNone(board[7][7])
+        self.assertIsNone(board[7][4])
+
+    def test_queenside_castling_moves_the_rook(self):
+        state = castling_state(current_turn=BLACK)
+        board = apply_move(state, move("e8-c8"))["board"]
+
+        self.assertEqual(board[0][2], "bK")
+        self.assertEqual(board[0][3], "bR")
+        self.assertIsNone(board[0][0])
+        self.assertEqual(board[0][7], "bR")
+
+    def test_castling_removes_both_rights(self):
+        rights = apply_move(castling_state(), move("e1-g1"))["castling_rights"]
+
+        self.assertEqual(rights[WHITE], {"kingside": False, "queenside": False})
+        self.assertEqual(rights[BLACK], {"kingside": True, "queenside": True})
+
+    def test_king_move_removes_both_rights(self):
+        rights = apply_move(castling_state(), move("e1-f1"))["castling_rights"]
+
+        self.assertEqual(rights[WHITE], {"kingside": False, "queenside": False})
+
+    def test_rook_move_removes_one_right(self):
+        rights = apply_move(castling_state(), move("h1-h2"))["castling_rights"]
+
+        self.assertEqual(rights[WHITE], {"kingside": False, "queenside": True})
+
+    def test_capturing_a_rook_removes_the_opponent_right(self):
+        rights = apply_move(castling_state(), move("a1-a8"))["castling_rights"]
+
+        self.assertFalse(rights[WHITE]["queenside"])
+        self.assertFalse(rights[BLACK]["queenside"])
+        self.assertTrue(rights[BLACK]["kingside"])
+
+    def test_rights_do_not_come_back(self):
+        state = castling_state()
+
+        for text in ["h1-h2", "e8-e7", "h2-h1"]:
+            state = apply_move(state, move(text))
+
+        self.assertFalse(state["castling_rights"][WHITE]["kingside"])
+        self.assertNotIn("e1-g1", king_moves(state, "e1"))
+
+    def test_castling_does_not_change_original_state(self):
+        state = castling_state()
+        before = copy_state(state)
+
+        apply_move(state, move("e1-c1"))
+
+        self.assertEqual(state, before)
+
+    def test_castling_with_is_valid_move(self):
+        rights = all_castling_rights()
+        rights[WHITE]["queenside"] = False
+        state = castling_state(castling_rights=rights)
+
+        self.assertTrue(is_valid_move(state, move("e1-g1")))
+        self.assertFalse(is_valid_move(state, move("e1-c1")))
+
+    def test_castling_in_a_real_game(self):
+        state = create_initial_state()
+
+        for text in ["e2-e4", "e7-e5", "g1-f3", "b8-c6", "f1-c4", "f8-c5"]:
+            state = apply_move(state, move(text))
+
+        self.assertTrue(is_valid_move(state, move("e1-g1")))
+
+        state = apply_move(state, move("e1-g1"))
+
+        self.assertEqual(state["board"][7][6], "wK")
+        self.assertEqual(state["board"][7][5], "wR")
+        self.assertEqual(state["current_turn"], BLACK)
+
+        # Black cannot castle yet: the knight is still on g8.
+        self.assertNotIn("e8-g8", king_moves(state, "e8"))
+
+
 if __name__ == "__main__":
     unittest.main()

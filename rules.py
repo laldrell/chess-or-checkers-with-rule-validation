@@ -17,15 +17,60 @@ Interface used by the Game and AI modules (see ARCHITECTURE.md):
 """
 
 from board import (
-    BOARD_SIZE, BLACK, COLOR_PREFIX,
+    BOARD_SIZE, WHITE, BLACK, COLOR_PREFIX,
     copy_state, find_king, is_on_board
 )
 from pieces import (
     PAWN, KNIGHT, BISHOP, ROOK, QUEEN, KING,
     ROOK_DIRECTIONS, BISHOP_DIRECTIONS, KING_OFFSETS, KNIGHT_OFFSETS,
     PAWN_DIRECTION,
-    get_opponent, get_piece_moves, is_inside
+    get_opponent, get_piece_color, get_piece_moves, is_inside
 )
+
+# ----------------------------------------------------------------------
+# Castling data
+# ----------------------------------------------------------------------
+
+# Row of the king and rooks at the start (rank 1 for white, rank 8 for black).
+BACK_ROW = {
+    WHITE: 7,
+    BLACK: 0
+}
+
+# The king starts on file e.
+KING_START_COL = 4
+
+# For each side of the board:
+#   king_to    column the king moves to
+#   rook_from  column where the rook starts
+#   rook_to    column the rook moves to
+#   empty      columns that must be empty between the king and the rook
+#   safe       columns the king stands on, passes or lands on;
+#              none of them may be attacked
+CASTLING_SIDES = {
+    "kingside": {
+        "king_to": 6,
+        "rook_from": 7,
+        "rook_to": 5,
+        "empty": [5, 6],
+        "safe": [4, 5, 6]
+    },
+    "queenside": {
+        "king_to": 2,
+        "rook_from": 0,
+        "rook_to": 3,
+        "empty": [1, 2, 3],
+        "safe": [4, 3, 2]
+    }
+}
+
+# Starting squares of the rooks, and the castling right each one belongs to.
+ROOK_START_SQUARES = {
+    (7, 0): (WHITE, "queenside"),
+    (7, 7): (WHITE, "kingside"),
+    (0, 0): (BLACK, "queenside"),
+    (0, 7): (BLACK, "kingside")
+}
 
 
 # ----------------------------------------------------------------------
@@ -137,6 +182,30 @@ def is_in_check(state, color):
 # Applying moves
 # ----------------------------------------------------------------------
 
+def update_castling_rights(state, piece, start, end):
+    """Remove castling rights that are lost because of a move.
+
+    - A king move removes both rights of that color.
+    - A rook leaving its starting square removes that side's right.
+    - A piece landing on a rook's starting square captures the rook,
+      so the opponent loses that side's right.
+
+    This changes the given state, so it is only called on the new
+    state inside apply_move.
+    """
+    rights = state["castling_rights"]
+
+    if piece[1] == KING:
+        color = get_piece_color(piece)
+        rights[color]["kingside"] = False
+        rights[color]["queenside"] = False
+
+    for square in (start, end):
+        if square in ROOK_START_SQUARES:
+            color, side = ROOK_START_SQUARES[square]
+            rights[color][side] = False
+
+
 def apply_move(state, move):
     """Return a new state after making the move.
 
@@ -164,6 +233,19 @@ def apply_move(state, move):
     board[end_row][end_col] = piece
     board[start_row][start_col] = None
 
+    # Castling: the king moves two squares and the rook jumps over it.
+    if piece[1] == KING and abs(end_col - start_col) == 2:
+        if end_col > start_col:
+            side = CASTLING_SIDES["kingside"]
+        else:
+            side = CASTLING_SIDES["queenside"]
+
+        board[start_row][side["rook_to"]] = board[start_row][side["rook_from"]]
+        board[start_row][side["rook_from"]] = None
+
+    update_castling_rights(new_state, piece,
+                           (start_row, start_col), (end_row, end_col))
+
     # Fifty-move rule counter: reset after a pawn move or a capture.
     if piece[1] == PAWN or captured is not None:
         new_state["halfmove_clock"] = 0
@@ -186,13 +268,67 @@ def apply_move(state, move):
 # Legal moves
 # ----------------------------------------------------------------------
 
+def get_castling_moves(state, position):
+    """Return the castling moves of the king on position.
+
+    Castling is allowed only if:
+    - the king and that rook have not moved (castling_rights),
+    - the rook is on its starting square,
+    - every square between the king and the rook is empty,
+    - the king is not in check, and it does not pass through or land
+      on a square that is attacked.
+
+    A castling move is written as a king move of two squares,
+    for example ((7, 4), (7, 6)) for white kingside castling.
+    """
+    color = state["current_turn"]
+    row = BACK_ROW[color]
+
+    if position != (row, KING_START_COL):
+        return []
+
+    board = state["board"]
+    prefix = COLOR_PREFIX[color]
+
+    if board[row][KING_START_COL] != prefix + KING:
+        return []
+
+    opponent = get_opponent(color)
+    moves = []
+
+    for side_name, side in CASTLING_SIDES.items():
+        if not state["castling_rights"][color][side_name]:
+            continue
+
+        if board[row][side["rook_from"]] != prefix + ROOK:
+            continue
+
+        if any(board[row][col] is not None for col in side["empty"]):
+            continue
+
+        if any(is_square_attacked(board, (row, col), opponent)
+               for col in side["safe"]):
+            continue
+
+        moves.append((position, (row, side["king_to"])))
+
+    return moves
+
+
 def get_candidate_moves(state, position):
     """Return the moves of the piece on position before the check test.
 
-    For now these are the basic moves from pieces.py. The special moves
-    (castling, en passant and pawn promotion) will be added here.
+    These are the basic moves from pieces.py plus the special moves.
     """
-    return get_piece_moves(state["board"], position)
+    board = state["board"]
+    row, col = position
+    piece = board[row][col]
+    moves = get_piece_moves(board, position)
+
+    if piece is not None and piece[1] == KING:
+        moves.extend(get_castling_moves(state, position))
+
+    return moves
 
 
 def get_legal_moves_from(state, position):
