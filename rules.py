@@ -531,6 +531,137 @@ def is_valid_move(state, move):
     return move in get_legal_moves_from(state, move[0])
 
 
+# ----------------------------------------------------------------------
+# End of the game
+# ----------------------------------------------------------------------
+
+# Score of a won game for the AI. It is much larger than any material
+# score, because all pieces of one side together are worth 39 points.
+CHECKMATE_SCORE = 1000
+
+
+def has_legal_moves(state):
+    """Return True if the player whose turn it is can make a move.
+
+    This is faster than checking len(get_legal_moves(state)) > 0,
+    because it stops as soon as one piece has a legal move.
+    """
+    board = state["board"]
+    own_prefix = COLOR_PREFIX[state["current_turn"]]
+
+    for row in range(BOARD_SIZE):
+        for col in range(BOARD_SIZE):
+            piece = board[row][col]
+
+            if piece is not None and piece[0] == own_prefix:
+                if get_legal_moves_from(state, (row, col)):
+                    return True
+
+    return False
+
+
+def is_checkmate(state):
+    """Return True if the player whose turn it is has been checkmated."""
+    in_check = is_in_check(state, state["current_turn"])
+    return in_check and not has_legal_moves(state)
+
+
+def is_stalemate(state):
+    """Return True if the player whose turn it is has no legal move
+    but is not in check. A stalemate is a draw."""
+    in_check = is_in_check(state, state["current_turn"])
+    return not in_check and not has_legal_moves(state)
+
+
+def is_insufficient_material(state):
+    """Return True if neither player has enough pieces to checkmate.
+
+    This is the case when only these pieces are left besides the kings:
+    - nothing (king against king),
+    - a single bishop or a single knight,
+    - only bishops, all standing on squares of the same color.
+    """
+    minor_pieces = []
+
+    for row in range(BOARD_SIZE):
+        for col in range(BOARD_SIZE):
+            piece = state["board"][row][col]
+
+            if piece is None or piece[1] == KING:
+                continue
+
+            if piece[1] in (PAWN, ROOK, QUEEN):
+                return False
+
+            minor_pieces.append((piece[1], row, col))
+
+    if len(minor_pieces) <= 1:
+        return True
+
+    if all(piece_type == BISHOP for piece_type, row, col in minor_pieces):
+        square_colors = {(row + col) % 2 for piece_type, row, col in minor_pieces}
+        return len(square_colors) == 1
+
+    return False
+
+
+def is_fifty_move_draw(state):
+    """Return True if 50 moves by each player were made without
+    a capture or a pawn move (100 half-moves)."""
+    return state["halfmove_clock"] >= 100
+
+
+def get_game_status(state):
+    """Return the status of the game for the player whose turn it is.
+
+    The values are the same as the statuses of the Game class:
+    "checkmate", "stalemate", "draw", "check" or "ongoing".
+    """
+    in_check = is_in_check(state, state["current_turn"])
+
+    if not has_legal_moves(state):
+        if in_check:
+            return "checkmate"
+        return "stalemate"
+
+    if is_insufficient_material(state) or is_fifty_move_draw(state):
+        return "draw"
+
+    if in_check:
+        return "check"
+
+    return "ongoing"
+
+
+def get_winner(state):
+    """Return the color of the winner after a checkmate, otherwise None."""
+    if is_checkmate(state):
+        return get_opponent(state["current_turn"])
+
+    return None
+
+
+def get_game_over_score(state):
+    """Return the AI score of a finished game, or None if it is not over.
+
+    Like ai.py, the score is positive when white is better:
+    - black is checkmated (white wins):  +CHECKMATE_SCORE
+    - white is checkmated (black wins):  -CHECKMATE_SCORE
+    - stalemate or draw:                 0
+    """
+    status = get_game_status(state)
+
+    if status == "checkmate":
+        if state["current_turn"] == BLACK:
+            return CHECKMATE_SCORE
+        return -CHECKMATE_SCORE
+
+    if status in ("stalemate", "draw"):
+        return 0
+
+    return None
+
+
 if __name__ == "__main__":
     from board import (
         create_initial_state, create_state, create_board_from_dict,
@@ -562,3 +693,12 @@ if __name__ == "__main__":
     ))
     print("Promotion moves:",
           get_legal_moves_from(promotion_state, from_algebraic("a7")))
+
+    # "Fool's mate", the fastest checkmate: 1. f3 e5 2. g4 Qh4#
+    state = initial_state
+    for start, end in [("f2", "f3"), ("e7", "e5"), ("g2", "g4"), ("d8", "h4")]:
+        state = apply_move(state, (from_algebraic(start), from_algebraic(end)))
+
+    print("Status after Fool's mate:", get_game_status(state))
+    print("Winner:", get_winner(state))
+    print("Score for the AI:", get_game_over_score(state))

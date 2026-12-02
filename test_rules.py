@@ -7,7 +7,10 @@ from board import (
 from rules import (
     is_square_attacked, is_in_check, apply_move,
     get_legal_moves_from, get_legal_moves,
-    normalize_move, is_promotion_move, is_valid_move
+    normalize_move, is_promotion_move, is_valid_move,
+    CHECKMATE_SCORE, has_legal_moves, is_checkmate, is_stalemate,
+    is_insufficient_material, is_fifty_move_draw,
+    get_game_status, get_winner, get_game_over_score
 )
 
 
@@ -827,6 +830,74 @@ class TestKnownPositions(unittest.TestCase):
         self.assertEqual(count_positions(state, 1), 6)
         self.assertEqual(count_positions(state, 2), 264)
 
+class TestGameEnd(unittest.TestCase):
 
+    def test_fools_mate(self):
+        state = play(["f2-f3", "e7-e5", "g2-g4", "d8-h4"])
+
+        self.assertTrue(is_checkmate(state))
+        self.assertFalse(has_legal_moves(state))
+        self.assertEqual(get_game_status(state), "checkmate")
+        self.assertEqual(get_winner(state), BLACK)
+        self.assertEqual(get_game_over_score(state), -CHECKMATE_SCORE)
+
+    def test_back_rank_mate_for_white(self):
+        state = state_from({"h8": "bK", "g7": "bP", "h7": "bP",
+                            "a8": "wR", "e1": "wK"}, current_turn=BLACK)
+
+        self.assertEqual(get_game_status(state), "checkmate")
+        self.assertEqual(get_winner(state), WHITE)
+        self.assertEqual(get_game_over_score(state), CHECKMATE_SCORE)
+
+    def test_stalemate(self):
+        state = state_from({"a8": "bK", "c7": "wQ", "b6": "wK"},
+                           current_turn=BLACK)
+
+        self.assertTrue(is_stalemate(state))
+        self.assertFalse(is_checkmate(state))
+        self.assertEqual(get_game_status(state), "stalemate")
+        self.assertIsNone(get_winner(state))
+        self.assertEqual(get_game_over_score(state), 0)
+
+    def test_ongoing_and_check(self):
+        start = create_initial_state()
+        check = state_from({"e1": "wK", "e8": "bR", "h8": "bK"})
+
+        self.assertEqual(get_game_status(start), "ongoing")
+        self.assertTrue(has_legal_moves(start))
+        self.assertIsNone(get_game_over_score(start))
+        self.assertEqual(get_game_status(check), "check")
+        self.assertIsNone(get_game_over_score(check))
+
+    def test_insufficient_material(self):
+        def draw(placements):
+            return is_insufficient_material(state_from(placements))
+
+        self.assertTrue(draw({"e1": "wK", "e8": "bK"}))
+        self.assertTrue(draw({"e1": "wK", "e8": "bK", "g1": "wN"}))
+        self.assertTrue(draw({"e1": "wK", "e8": "bK", "c1": "wB", "f8": "bB"}))
+        self.assertFalse(draw({"e1": "wK", "e8": "bK", "c1": "wB", "c8": "bB"}))
+        self.assertFalse(draw({"e1": "wK", "e8": "bK", "a2": "wP"}))
+        self.assertFalse(draw({"e1": "wK", "e8": "bK", "a1": "wR"}))
+        self.assertEqual(get_game_status(state_from({"e1": "wK", "e8": "bK"})),
+                         "draw")
+
+    def test_fifty_move_rule(self):
+        placements = {"e1": "wK", "a1": "wR", "e8": "bK"}
+
+        self.assertFalse(is_fifty_move_draw(state_from(placements,
+                                                       halfmove_clock=99)))
+        self.assertTrue(is_fifty_move_draw(state_from(placements,
+                                                      halfmove_clock=100)))
+        self.assertEqual(get_game_status(state_from(placements,
+                                                    halfmove_clock=100)),
+                         "draw")
+
+    def test_checkmate_counts_even_after_fifty_moves(self):
+        state = state_from({"h8": "bK", "g7": "bP", "h7": "bP",
+                            "a8": "wR", "e1": "wK"},
+                           current_turn=BLACK, halfmove_clock=100)
+
+        self.assertEqual(get_game_status(state), "checkmate")
 if __name__ == "__main__":
     unittest.main()
