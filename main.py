@@ -1,9 +1,14 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+
 import pygame
 
-from board import create_initial_state, to_algebraic
+from board import create_initial_state, to_algebraic, copy_state
+from ai import evaluate_board
 from game import Game
 from gui import BOARD_SIZE, SQUARE_SIZE, draw_board
-from rules import apply_move, get_game_status, get_legal_moves_from
+from rules import (apply_move, get_game_status, get_legal_moves_from,
+                   get_legal_moves, get_game_over_score)
 
 
 def play_move(state, game, move):
@@ -19,8 +24,46 @@ def play_move(state, game, move):
     return state
 
 
+
+class SearchCancelled(Exception):
+    """Raised when a discarded AI search should stop."""
+
+
+def search_ai_move(state, game, cancelled):
+    """Use the existing AI with terminal scores and cancellation."""
+    def check():
+        if cancelled.is_set():
+            raise SearchCancelled()
+
+    def legal(position):
+        check()
+        if get_game_status(position) in ("checkmate", "stalemate", "draw"):
+            return []
+        return get_legal_moves(position)
+
+    def score(position):
+        check()
+        terminal = get_game_over_score(position)
+        return evaluate_board(position["board"]) if terminal is None else terminal
+
+    def simulate(position, move):
+        check()
+        return apply_move(position, move)
+
+    return game.get_ai_move(state, legal, simulate, score)
+
+
+def draw_button(screen, rect, text, font, active=False):
+    color = (37, 108, 77) if active else (65, 73, 86)
+    pygame.draw.rect(screen, color, rect, border_radius=8)
+    image = font.render(text, True, (255, 255, 255))
+    screen.blit(image, image.get_rect(center=rect.center))
+
+
 def main():
     pygame.init()
+    executor = ThreadPoolExecutor(max_workers=1)
+    cancelled = Event()
     try:
         screen = pygame.display.set_mode((BOARD_SIZE, BOARD_SIZE + 112))
         status_font = pygame.font.SysFont("Arial,DejaVu Sans", 23)
@@ -32,6 +75,22 @@ def main():
         game = Game()
         selected = None
         moves = []
+        menu = True
+        mode = "pvp"
+        difficulty = "medium"
+        future = None
+        error = ""
+        mode_buttons = [
+            (pygame.Rect(38, 210, 240, 52), "pvp", "İki Kişi (PvP)"),
+            (pygame.Rect(298, 210, 240, 52), "pvc", "Bilgisayar (PvC)"),
+        ]
+        difficulty_buttons = [
+            (pygame.Rect(38 + i * 174, 320, 152, 48), value, label)
+            for i, (value, label) in enumerate([
+                ("easy", "Easy"), ("medium", "Medium"), ("hard", "Hard")
+            ])
+        ]
+        start_rect = pygame.Rect(168, 420, 240, 56)
 
         while True:
             for event in pygame.event.get():
@@ -39,16 +98,35 @@ def main():
                     return
                 if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
                     continue
+                if menu:
+                    for rect, value, _ in mode_buttons:
+                        if rect.collidepoint(event.pos):
+                            mode = value
+                    if mode == "pvc":
+                        for rect, value, _ in difficulty_buttons:
+                            if rect.collidepoint(event.pos):
+                                difficulty = value
+                    if start_rect.collidepoint(event.pos):
+                        state = create_initial_state()
+                        game = Game(mode, difficulty)
+                        selected, moves = None, []
+                        menu = False
+                        error = ""
+                    continue
                 # Restart stays available even after checkmate or a draw.
                 if restart_rect.collidepoint(event.pos):
                     state = create_initial_state()
-                    game = Game()
+                    game = Game(mode, difficulty)
                     selected = None
                     moves = []
+                    cancelled.set()
+                    future = None
+                    menu = True
+                    error = ""
                     continue
                 x, y = event.pos
                 # Panel clicks must never be used as board indices.
-                if game.game_over or not (0 <= x < BOARD_SIZE and 0 <= y < BOARD_SIZE):
+                if game.game_over or game.is_ai_turn() or not (0 <= x < BOARD_SIZE and 0 <= y < BOARD_SIZE):
                     continue
                 square = (y // SQUARE_SIZE, x // SQUARE_SIZE)
                 for move in moves:
@@ -66,6 +144,38 @@ def main():
                     else:
                         selected = None
                         moves = []
+
+            if menu:
+                screen.fill((32, 36, 42))
+                heading = status_font.render("SE307 Chess — Oyun Seçimi", True, (245, 245, 245))
+                screen.blit(heading, heading.get_rect(center=(BOARD_SIZE // 2, 130)))
+                for rect, value, text in mode_buttons:
+                    draw_button(screen, rect, text, status_font, mode == value)
+                if mode == "pvc":
+                    for rect, value, text in difficulty_buttons:
+                        draw_button(screen, rect, text, status_font, difficulty == value)
+                    info = hint_font.render("Sen beyazsın. Bilgisayar siyah taşlarla oynar.", True, (220, 220, 220))
+                    screen.blit(info, (38, 385))
+                draw_button(screen, start_rect, "Oyunu Başlat", status_font, True)
+                pygame.display.set_caption("SE307 Chess - Oyun Seçimi")
+                pygame.display.flip()
+                clock.tick(30)
+                continue
+
+            if future is not None and future.done():
+                try:
+                    move = future.result()
+                    if move is not None and move in get_legal_moves(state):
+                        state = play_move(state, game, move)
+                    else:
+                        error = "AI hamlesi alınamadı. Yeni Oyun'u seç."
+                except Exception as exc:
+                    error = "AI hatası. Yeni Oyun'u seç."
+                    print("AI search failed:", repr(exc))
+                future = None
+            if game.is_ai_turn() and future is None and not error:
+                cancelled = Event()
+                future = executor.submit(search_ai_move, copy_state(state), game, cancelled)
 
             title = f"{game.current_turn.capitalize()} to move"
             if game.game_over:
@@ -101,6 +211,10 @@ def main():
                 if game.status == "check":
                     label += " — Şah!"
                 hint = "Önce taşı, sonra hedef kareyi seç."
+            if game.is_ai_turn() and not error:
+                hint = "Bilgisayar düşünüyor (" + difficulty + ")..."
+            if error:
+                hint = error
             text = status_font.render(label, True, (245, 245, 245))
             screen.blit(text, (16, BOARD_SIZE + 24))
             hint_image = hint_font.render(hint, True, (185, 193, 203))
@@ -113,6 +227,8 @@ def main():
             pygame.display.flip()
             clock.tick(30)
     finally:
+        cancelled.set()
+        executor.shutdown(wait=False, cancel_futures=True)
         pygame.quit()
 
 
