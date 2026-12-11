@@ -4,6 +4,8 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 
 import unittest
+import tempfile
+from pathlib import Path
 from threading import Event
 from unittest.mock import patch
 import pygame
@@ -45,13 +47,53 @@ class ApplicationTests(unittest.TestCase):
             [click(350, 235)],  # PvC
             [click(65, 342)],   # Easy
             [click(250, 445)],  # Start
-            [click(450, 625)],  # Return to menu
+            [click(450, app.BOARD_SIZE + 135)],  # Return to menu
             [],
             [pygame.event.Event(pygame.QUIT)],
         ])
         with patch.object(app.pygame.event, "get", side_effect=lambda: next(events)), patch.object(app, "Game", wraps=Game) as constructor:
             app.main()
         self.assertIn(unittest.mock.call("pvc", "easy"), constructor.call_args_list)
+
+    def run_ui(self, clicks):
+        events = [[pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=pos)]
+                  for pos in clicks]
+        events.append([pygame.event.Event(pygame.QUIT)])
+        with patch.object(app.pygame.event, "get", side_effect=events):
+            app.main()
+
+    def test_save_reset_load_and_continue(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "nested" / "save.json"
+            with patch.object(app, "SAVE_PATH", path):
+                self.run_ui([
+                    (250, 445),  # Start PvP
+                    (324, 468), (324, 324),  # e2-e4
+                    (80, app.BOARD_SIZE + 135),  # Save
+                    (450, app.BOARD_SIZE + 135),  # New game menu
+                    (250, 515),  # Load from menu
+                    (324, 108), (324, 252),  # e7-e5 after restoring black's turn
+                    (80, app.BOARD_SIZE + 135),
+                ])
+            state, game = app.load_game(path)
+            self.assertEqual(game.current_turn, "white")
+            self.assertEqual(len(game.move_history), 2)
+            self.assertEqual(state["board"][4][4], "wP")
+            self.assertEqual(state["board"][3][4], "bP")
+
+    def test_failed_load_keeps_current_session(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "save.json"
+            with patch.object(app, "SAVE_PATH", path):
+                self.run_ui([
+                    (250, 445), (324, 468), (324, 324),
+                    (260, app.BOARD_SIZE + 135),  # No save exists
+                    (80, app.BOARD_SIZE + 135),
+                ])
+            state, game = app.load_game(path)
+            self.assertEqual(game.current_turn, "black")
+            self.assertEqual(len(game.move_history), 1)
+            self.assertEqual(state["board"][4][4], "wP")
 
     def test_checkmate_scores_and_stops_ai(self):
         game = Game("pvc", "easy")

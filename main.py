@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
+from pathlib import Path
 
 import pygame
 
@@ -10,6 +11,9 @@ from gui import BOARD_SIZE, SQUARE_SIZE, draw_board
 from rules import (apply_move, get_game_status, get_legal_moves_from,
                    get_legal_moves, get_game_over_score)
 
+from storage import save_game, load_game
+
+SAVE_PATH = Path.home() / ".se307_chess" / "saved_game.json"
 
 def play_move(state, game, move):
     state = apply_move(state, move)
@@ -65,10 +69,13 @@ def main():
     executor = ThreadPoolExecutor(max_workers=1)
     cancelled = Event()
     try:
-        screen = pygame.display.set_mode((BOARD_SIZE, BOARD_SIZE + 112))
+        screen = pygame.display.set_mode((BOARD_SIZE, BOARD_SIZE + 176))
         status_font = pygame.font.SysFont("Arial,DejaVu Sans", 23)
         hint_font = pygame.font.SysFont("Arial,DejaVu Sans", 16)
-        restart_rect = pygame.Rect(BOARD_SIZE - 164, BOARD_SIZE + 28, 148, 48)
+        restart_rect = pygame.Rect(396, BOARD_SIZE + 112, 164, 48)
+        save_rect = pygame.Rect(16, BOARD_SIZE + 112, 172, 48)
+        load_rect = pygame.Rect(204, BOARD_SIZE + 112, 176, 48)
+        menu_load_rect = pygame.Rect(168, 492, 240, 52)
         font = pygame.font.SysFont("Apple Symbols,DejaVu Sans", 54)
         clock = pygame.time.Clock()
         state = create_initial_state()
@@ -80,6 +87,7 @@ def main():
         difficulty = "medium"
         future = None
         error = ""
+        notice = ""
         mode_buttons = [
             (pygame.Rect(38, 210, 240, 52), "pvp", "İki Kişi (PvP)"),
             (pygame.Rect(298, 210, 240, 52), "pvc", "Bilgisayar (PvC)"),
@@ -98,6 +106,36 @@ def main():
                     return
                 if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
                     continue
+                # Read and validate before replacing the active session.
+                if (menu and menu_load_rect.collidepoint(event.pos)) or (
+                        not menu and load_rect.collidepoint(event.pos)):
+                    try:
+                        loaded_state, loaded_game = load_game(SAVE_PATH)
+                    except (OSError, ValueError) as exc:
+                        notice = "Kayıt yüklenemedi. Geçerli bir kayıt gerekli."
+                        print("Load failed:", exc)
+                    else:
+                        cancelled.set()
+                        if future is not None:
+                            future.cancel()
+                        future = None
+                        state, game = loaded_state, loaded_game
+                        mode, difficulty = game.mode, game.difficulty
+                        selected, moves = None, []
+                        error = ""
+                        notice = "Kayıt yüklendi."
+                        menu = False
+                    continue
+                if not menu and save_rect.collidepoint(event.pos):
+                    try:
+                        SAVE_PATH.parent.mkdir(parents=True, exist_ok=True)
+                        save_game(SAVE_PATH, state, game)
+                    except (OSError, ValueError) as exc:
+                        notice = "Oyun kaydedilemedi."
+                        print("Save failed:", exc)
+                    else:
+                        notice = "Kaydedildi. Önceki kaydın üzerine yazıldı."
+                    continue
                 if menu:
                     for rect, value, _ in mode_buttons:
                         if rect.collidepoint(event.pos):
@@ -112,6 +150,7 @@ def main():
                         selected, moves = None, []
                         menu = False
                         error = ""
+                        notice = ""
                     continue
                 # Restart stays available even after checkmate or a draw.
                 if restart_rect.collidepoint(event.pos):
@@ -123,6 +162,7 @@ def main():
                     future = None
                     menu = True
                     error = ""
+                    notice = ""
                     continue
                 x, y = event.pos
                 # Panel clicks must never be used as board indices.
@@ -157,6 +197,9 @@ def main():
                     info = hint_font.render("Sen beyazsın. Bilgisayar siyah taşlarla oynar.", True, (220, 220, 220))
                     screen.blit(info, (38, 385))
                 draw_button(screen, start_rect, "Oyunu Başlat", status_font, True)
+                draw_button(screen, menu_load_rect, "Kayıtlı Oyunu Yükle", hint_font)
+                message = hint_font.render(notice, True, (220, 220, 220))
+                screen.blit(message, (16, 568))
                 pygame.display.set_caption("SE307 Chess - Oyun Seçimi")
                 pygame.display.flip()
                 clock.tick(30)
@@ -196,7 +239,7 @@ def main():
                           row * SQUARE_SIZE + SQUARE_SIZE // 2)
                 pygame.draw.circle(screen, (30, 100, 65), center, 9)
             pygame.draw.rect(screen, (32, 36, 42),
-                             (0, BOARD_SIZE, BOARD_SIZE, 112))
+                             (0, BOARD_SIZE, BOARD_SIZE, 176))
             turn_name = {"white": "Beyaz", "black": "Siyah"}
             if game.game_over:
                 if game.winner:
@@ -219,6 +262,10 @@ def main():
             screen.blit(text, (16, BOARD_SIZE + 24))
             hint_image = hint_font.render(hint, True, (185, 193, 203))
             screen.blit(hint_image, (16, BOARD_SIZE + 64))
+            message = hint_font.render(notice, True, (185, 220, 193))
+            screen.blit(message, (16, BOARD_SIZE + 88))
+            draw_button(screen, save_rect, "Kaydet", status_font)
+            draw_button(screen, load_rect, "Yükle", status_font)
             hovered = restart_rect.collidepoint(pygame.mouse.get_pos())
             button_color = (51, 137, 99) if hovered else (37, 108, 77)
             pygame.draw.rect(screen, button_color, restart_rect, border_radius=8)
