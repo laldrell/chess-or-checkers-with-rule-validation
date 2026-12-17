@@ -1,3 +1,4 @@
+
 from ai import get_search_depth, choose_move
 
 
@@ -40,7 +41,10 @@ class Game:
             and position[1] in "12345678"
         )
 
-    def record_move(self, start, end):
+    def record_move(self, start, end,
+                    promotion=None, special=None):
+        """Record a move with optional special-move metadata."""
+
         if self.game_over:
             raise ValueError("The game is already over")
 
@@ -53,11 +57,30 @@ class Game:
         if start == end:
             raise ValueError("Start and end cannot be the same")
 
+        if promotion is not None:
+            if promotion not in ("Q", "R", "B", "N"):
+                raise ValueError("Invalid promotion piece")
+
+        if special is not None:
+            if special not in ("castling", "en_passant"):
+                raise ValueError("Invalid special move")
+
+        if promotion is not None and special is not None:
+            raise ValueError(
+                "Promotion cannot be combined with this special move"
+            )
+
         move = {
             "player": self.current_turn,
             "start": start,
             "end": end
         }
+
+        if promotion is not None:
+            move["promotion"] = promotion
+
+        if special is not None:
+            move["special"] = special
 
         self.move_history.append(move)
 

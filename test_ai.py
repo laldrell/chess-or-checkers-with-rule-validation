@@ -1,5 +1,13 @@
 import unittest
+from threading import Event
+from unittest.mock import patch
+
 from ai import evaluate_board, minimax, choose_move
+from ai import get_search_depth
+from board import create_state, copy_state, from_algebraic
+from game import Game
+from rules import apply_move, get_game_status
+from rules import get_game_over_score, get_legal_moves
 
 
 class TestAI(unittest.TestCase):
@@ -165,6 +173,148 @@ class TestAI(unittest.TestCase):
                 lambda state, move: move,
                 lambda state: 0
             )
+
+    # Final AI integration tests
+
+    def test_difficulty_search_depths(self):
+        expected = {
+            "easy": 1,
+            "medium": 2,
+            "hard": 3
+        }
+
+        for difficulty, depth in expected.items():
+            with self.subTest(difficulty=difficulty):
+                self.assertEqual(
+                    get_search_depth(difficulty), depth
+                )
+
+                game = Game("pvc", difficulty)
+                game.switch_turn()
+
+                with patch(
+                    "game.choose_move",
+                    return_value="test_move"
+                ) as mocked_choose:
+
+                    get_moves = lambda state: []
+                    simulate = lambda state, move: state
+                    score = lambda state: 0
+
+                    game.get_ai_move(
+                        "root", get_moves, simulate, score
+                    )
+
+                    mocked_choose.assert_called_once_with(
+                        "root", depth,
+                        get_moves, simulate, score
+                    )
+
+    def test_checkmate_preferred_over_material(self):
+        scores = {
+            "capture": -9,
+            "checkmate": -1000,
+            "draw": 0
+        }
+
+        result = choose_move(
+            "root", 1,
+            lambda state: [
+                "capture", "checkmate", "draw"
+            ],
+            lambda state, move: move,
+            lambda state: scores[state]
+        )
+
+        self.assertEqual(result, "checkmate")
+
+    def test_draw_preferred_over_losing(self):
+        scores = {
+            "losing": 5,
+            "draw": 0
+        }
+
+        result = choose_move(
+            "root", 1,
+            lambda state: ["losing", "draw"],
+            lambda state, move: move,
+            lambda state: scores[state]
+        )
+
+        self.assertEqual(result, "draw")
+
+    def test_real_checkmate_selection(self):
+        from board import create_initial_state
+        from main import play_move, search_ai_move
+
+        game = Game("pvc", "easy")
+        state = create_initial_state()
+
+        sequence = [
+            ("f2", "f3"),
+            ("e7", "e5"),
+            ("g2", "g4")
+        ]
+
+        for start, end in sequence:
+            state = play_move(
+                state, game,
+                (
+                    from_algebraic(start),
+                    from_algebraic(end)
+                )
+            )
+
+        original = copy_state(state)
+
+        move = search_ai_move(
+            state, game, Event()
+        )
+
+        self.assertIn(move, get_legal_moves(state))
+        self.assertEqual(state, original)
+
+        result = apply_move(state, move)
+
+        self.assertEqual(
+            get_game_status(result), "checkmate"
+        )
+
+        self.assertLess(
+            get_game_over_score(result), -100
+        )
+
+    def test_real_draw_score(self):
+        board = [
+            [None for _ in range(8)]
+            for _ in range(8)
+        ]
+
+        board[7][4] = "wK"
+        board[0][4] = "bK"
+
+        rights = {
+            "white": {
+                "kingside": False,
+                "queenside": False
+            },
+            "black": {
+                "kingside": False,
+                "queenside": False
+            }
+        }
+
+        state = create_state(
+            board, "black", rights, None, 0, 1
+        )
+
+        self.assertEqual(
+            get_game_status(state), "draw"
+        )
+
+        self.assertEqual(
+            get_game_over_score(state), 0
+        )
 
 
 if __name__ == "__main__":
