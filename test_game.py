@@ -1,3 +1,4 @@
+
 import unittest
 from game import Game
 
@@ -243,6 +244,123 @@ class TestGame(unittest.TestCase):
         self.assertEqual(game.mode, "pvc")
         self.assertEqual(game.difficulty, "hard")
         self.assertEqual(game.ai_depth, 3)
+
+    # Special move history tests
+
+    def test_record_promotion_choices(self):
+        for piece in ("Q", "R", "B", "N"):
+            with self.subTest(piece=piece):
+                game = Game()
+                game.record_move("a7", "a8", promotion=piece)
+
+                self.assertEqual(game.move_history[0], {
+                    "player": "white",
+                    "start": "a7",
+                    "end": "a8",
+                    "promotion": piece
+                })
+
+    def test_record_black_promotion(self):
+        game = Game()
+        game.switch_turn()
+        game.record_move("a2", "a1", promotion="N")
+
+        self.assertEqual(game.move_history[0], {
+            "player": "black",
+            "start": "a2",
+            "end": "a1",
+            "promotion": "N"
+        })
+
+    def test_record_castling(self):
+        game = Game()
+        game.record_move("e1", "g1", special="castling")
+
+        self.assertEqual(game.move_history[0], {
+            "player": "white",
+            "start": "e1",
+            "end": "g1",
+            "special": "castling"
+        })
+
+    def test_record_en_passant(self):
+        game = Game()
+        game.record_move("e5", "d6", special="en_passant")
+
+        self.assertEqual(game.move_history[0], {
+            "player": "white",
+            "start": "e5",
+            "end": "d6",
+            "special": "en_passant"
+        })
+
+    def test_invalid_promotion(self):
+        game = Game()
+
+        for piece in ("K", "P", "X", "", 42):
+            with self.subTest(piece=piece):
+                with self.assertRaises(ValueError):
+                    game.record_move("a7", "a8", promotion=piece)
+
+        self.assertEqual(game.move_history, [])
+
+    def test_invalid_special_move(self):
+        game = Game()
+
+        for special in ("invalid", "jump", "", 42):
+            with self.subTest(special=special):
+                with self.assertRaises(ValueError):
+                    game.record_move("e1", "g1", special=special)
+
+        self.assertEqual(game.move_history, [])
+
+    def test_promotion_and_special_cannot_combine(self):
+        game = Game()
+
+        for special in ("castling", "en_passant"):
+            with self.subTest(special=special):
+                with self.assertRaises(ValueError):
+                    game.record_move(
+                        "a7", "a8",
+                        promotion="Q",
+                        special=special
+                    )
+
+        self.assertEqual(game.move_history, [])
+
+    def test_normal_move_history_unchanged(self):
+        game = Game()
+        game.record_move("e2", "e4")
+
+        self.assertEqual(game.move_history[0], {
+            "player": "white",
+            "start": "e2",
+            "end": "e4"
+        })
+
+    def test_special_move_history_copy(self):
+        game = Game()
+        game.record_move("a7", "a8", promotion="Q")
+
+        history = game.get_move_history()
+        history[0]["promotion"] = "N"
+        history.clear()
+
+        self.assertEqual(len(game.move_history), 1)
+        self.assertEqual(
+            game.move_history[0]["promotion"], "Q"
+        )
+
+    def test_reset_clears_special_move_history(self):
+        game = Game()
+        game.record_move("a7", "a8", promotion="Q")
+        game.switch_turn()
+        game.record_move("e8", "g8", special="castling")
+
+        game.reset_game()
+
+        self.assertEqual(game.move_history, [])
+        self.assertEqual(game.current_turn, "white")
 
 
 if __name__ == "__main__":
