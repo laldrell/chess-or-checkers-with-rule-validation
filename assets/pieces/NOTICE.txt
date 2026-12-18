@@ -1,0 +1,1 @@
+PNG chess glyphs rendered from DejaVu Sans. Font software is not distributed. See https://dejavu-fonts.github.io/ for font attribution.
