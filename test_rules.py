@@ -10,7 +10,8 @@ from rules import (
     normalize_move, is_promotion_move, is_valid_move,
     CHECKMATE_SCORE, has_legal_moves, is_checkmate, is_stalemate,
     is_insufficient_material, is_fifty_move_draw,
-    get_game_status, get_winner, get_game_over_score
+    get_game_status, get_winner, get_game_over_score,
+    get_position_key, is_threefold_repetition
 )
 
 
@@ -899,5 +900,70 @@ class TestGameEnd(unittest.TestCase):
                            current_turn=BLACK, halfmove_clock=100)
 
         self.assertEqual(get_game_status(state), "checkmate")
+
+
+def play_all(moves, state):
+    """Play moves like ["g1-f3", "g8-f6"] and return every state,
+    starting with the given state."""
+    states = [state]
+
+    for text in moves:
+        states.append(apply_move(states[-1], move(text)))
+
+    return states
+
+
+KNIGHT_CYCLE = ["g1-f3", "g8-f6", "f3-g1", "f6-g8"]
+
+
+class TestThreefoldRepetition(unittest.TestCase):
+
+    def test_same_position_three_times(self):
+        states = play_all(KNIGHT_CYCLE, create_initial_state())
+
+        # The start position has appeared twice: not enough.
+        self.assertFalse(is_threefold_repetition(states))
+
+        states += play_all(KNIGHT_CYCLE, states[-1])[1:]
+        self.assertTrue(is_threefold_repetition(states))
+
+    def test_castling_rights_are_part_of_the_position(self):
+        start = castling_state()
+        rook_cycle = ["h1-g1", "h8-g8", "g1-h1", "g8-h8"]
+        states = play_all(rook_cycle, start)
+        states += play_all(rook_cycle, states[-1])[1:]
+
+        # Same board three times, but the first time both sides could
+        # still castle kingside, so it is a different position.
+        self.assertNotEqual(get_position_key(start),
+                            get_position_key(states[-1]))
+        self.assertFalse(is_threefold_repetition(states))
+
+        states += play_all(rook_cycle, states[-1])[1:]
+        self.assertTrue(is_threefold_repetition(states))
+
+    def test_en_passant_capture_is_part_of_the_position(self):
+        start = state_from({"e1": "wK", "g1": "wN", "e5": "wP",
+                            "e8": "bK", "g8": "bN", "d7": "bP"},
+                           current_turn=BLACK)
+        # After d7-d5 white can capture en passant (e5xd6).
+        states = play_all(["d7-d5"] + KNIGHT_CYCLE * 2, start)
+
+        self.assertFalse(is_threefold_repetition(states))
+
+        states += play_all(KNIGHT_CYCLE, states[-1])[1:]
+        self.assertTrue(is_threefold_repetition(states))
+
+    def test_unusable_en_passant_target_is_ignored(self):
+        # After 1. e4 the target is e3, but no black pawn can use it.
+        after_e4 = play(["e2-e4"])
+        same_board = copy_state(after_e4)
+        same_board["en_passant_target"] = None
+
+        self.assertIsNotNone(after_e4["en_passant_target"])
+        self.assertEqual(get_position_key(after_e4),
+                         get_position_key(same_board))
+
+
 if __name__ == "__main__":
     unittest.main()

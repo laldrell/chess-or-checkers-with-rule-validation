@@ -8,6 +8,8 @@ Responsibilities:
 - Apply a move to a game state and return a new, independent state.
 - Generate legal moves (moves that do not leave the own king in check).
 - Validate moves coming from the GUI or the AI.
+- Detect the end of the game (checkmate, stalemate and draws) and
+  threefold repetition.
 
 Interface used by the Game and AI modules (see ARCHITECTURE.md):
 - is_valid_move(state, move) -> bool
@@ -609,6 +611,84 @@ def is_fifty_move_draw(state):
     """Return True if 50 moves by each player were made without
     a capture or a pawn move (100 half-moves)."""
     return state["halfmove_clock"] >= 100
+
+
+# ----------------------------------------------------------------------
+# Threefold repetition
+# ----------------------------------------------------------------------
+
+def has_legal_en_passant(state):
+    """Return True if the player to move can really capture en passant.
+
+    The en passant target is set after every two-square pawn move, even
+    when no enemy pawn can use it, so it is checked here.
+    """
+    target = state["en_passant_target"]
+
+    if target is None:
+        return False
+
+    target_row, target_col = target
+    color = state["current_turn"]
+    own_pawn = COLOR_PREFIX[color] + PAWN
+    board = state["board"]
+
+    # A pawn that can capture en passant stands next to the enemy pawn,
+    # one row behind the target square.
+    row = target_row - PAWN_DIRECTION[color]
+
+    for col in (target_col - 1, target_col + 1):
+        if not is_on_board((row, col)) or board[row][col] != own_pawn:
+            continue
+
+        for legal_move in get_legal_moves_from(state, (row, col)):
+            if tuple(legal_move[1]) == (target_row, target_col):
+                return True
+
+    return False
+
+
+def get_position_key(state):
+    """Return a value that identifies the position, for repetition checks.
+
+    Two positions are the same (FIDE Laws of Chess, Article 9.2) when
+    the same pieces stand on the same squares, the same player is to
+    move, the castling rights are the same and the same en passant
+    capture is possible. The move counters do not matter.
+    """
+    board = tuple(tuple(row) for row in state["board"])
+    rights = state["castling_rights"]
+    castling = tuple(
+        bool(rights.get(color, {}).get(side, False))
+        for color in (WHITE, BLACK)
+        for side in ("kingside", "queenside")
+    )
+
+    en_passant = None
+    if has_legal_en_passant(state):
+        en_passant = tuple(state["en_passant_target"])
+
+    return (board, state["current_turn"], castling, en_passant)
+
+
+def is_threefold_repetition(states):
+    """Return True if the current position appeared at least three times.
+
+    states is the list of game states from the start of the game up to
+    and including the current state (the last item), for example the
+    initial state and the state after every move.
+
+    Under FIDE rules a player may claim a draw in this case. The rule is
+    not part of get_game_status, because one state does not know the
+    earlier positions; the caller keeps the list of states.
+    """
+    if not states:
+        return False
+
+    current_key = get_position_key(states[-1])
+    count = sum(1 for state in states if get_position_key(state) == current_key)
+
+    return count >= 3
 
 
 def get_game_status(state):
