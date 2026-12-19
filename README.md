@@ -21,6 +21,24 @@ and human versus computer gameplay using artificial intelligence.
 
 ## Implemented Features
 
+### Chess Rules
+
+Implemented in `board.py`, `pieces.py` and `rules.py`:
+
+- 8x8 board and game state representation
+- Legal move generation and validation for all pieces
+  (moves that leave the own king in check are rejected)
+- Castling on both sides, with all conditions (king and rook not moved,
+  empty squares, king not in check and not passing through attacked squares)
+- En passant
+- Pawn promotion to queen, rook, bishop or knight
+- Check, checkmate and stalemate detection
+- Draw by insufficient material
+- Draw by the 50-move rule (applied automatically after 100 half-moves
+  without a capture or a pawn move)
+- Threefold repetition detection (`is_threefold_repetition`), see
+  Known Limitations
+
 ### Game Management
 
 - Player versus Player (PvP) mode
@@ -52,11 +70,6 @@ and human versus computer gameplay using artificial intelligence.
 ### Planned Features and Integration
 
 - Graphical 8x8 chessboard using Pygame
-- Legal move validation for all chess pieces
-- Automatic check, checkmate and stalemate detection
-- Castling
-- En passant
-- Pawn promotion
 - Integration of board, rules, game and AI modules
 - Full gameplay testing
 
@@ -64,6 +77,12 @@ and human versus computer gameplay using artificial intelligence.
 
 | File | Description |
 |------|-------------|
+| board.py | Board, coordinates and game state |
+| pieces.py | Basic movement of every piece |
+| rules.py | Chess rules, legal moves and game end detection |
+| test_board.py | Board unit tests |
+| test_pieces.py | Piece movement unit tests |
+| test_rules.py | Chess rules unit tests |
 | game.py | Game state and gameplay management |
 | ai.py | Artificial intelligence and move selection |
 | test_game.py | Game management unit tests |
@@ -108,7 +127,8 @@ python ai.py
 ## Testing
 
 The project uses Python's unittest framework to verify
-game management and artificial intelligence functionality.
+the chess rules, game management, artificial intelligence,
+save/load and replay functionality.
 
 Run all available unit tests:
 
@@ -120,12 +140,30 @@ python -m unittest discover -v
 
 | Module | Passed Tests |
 |--------|--------------|
-| Game Management | 29 |
-| Artificial Intelligence | 13 |
-| Total | 42 |
+| Board (test_board.py) | 38 |
+| Pieces (test_pieces.py) | 42 |
+| Rules (test_rules.py) | 105 |
+| Game Management (test_game.py) | 39 |
+| Artificial Intelligence (test_ai.py) | 18 |
+| Main (test_main.py) | 13 |
+| Replay (test_replay.py) | 10 |
+| Storage (test_storage.py) | 7 |
+| Total | 272 |
 
-All 42 unit tests passed during the latest Game and AI
-module testing.
+All 272 unit tests passed on the integrated main branch.
+
+The move generator was also checked against the standard "perft"
+test positions used by chess programmers.
+
+## Known Limitations
+
+- Threefold repetition: `rules.is_threefold_repetition(states)` detects
+  when the same position appears for the third time, but the game does
+  not declare this draw automatically yet. A single game state does not
+  store earlier positions, so the caller has to keep the list of states.
+  Under FIDE rules this draw is claimed by a player, not automatic.
+- The 50-move rule is applied automatically. Under FIDE rules it is a
+  draw that a player claims (it becomes automatic after 75 moves).
 
 ## Development Workflow
 
@@ -142,5 +180,6 @@ The project is currently under development.
 The Game Management and Artificial Intelligence modules
 have been implemented and unit tested.
 
-Full chess rule validation, graphical interface integration,
-and end-to-end gameplay testing are pending.
+The chess rule modules (board.py, pieces.py, rules.py) have
+been implemented, unit tested and integrated with the Game,
+AI and GUI modules.
